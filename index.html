@@ -51,7 +51,8 @@
         <select id="select-orden" onchange="aplicarFiltrosYOrden()" class="w-1/2 px-3 py-2 bg-white border border-gray-300 text-[11px] font-semibold text-[#1A1A1A] uppercase focus:outline-none">
           <option value="relevancia">ORDENAR: RELEVANCIA</option>
           <option value="precio-asc">PRECIO: MENOR A MAYOR</option>
-          <option value="precio-desc">PRECIO: MAYOR A MAYOR</option>
+          <option value="precio-desc">PRECIO: MAYOR A MENOR</option>
+          <option value="descuento">MAYOR DESCUENTO</option>
           <option value="nombre">NOMBRE (A-Z)</option>
         </select>
 
@@ -138,6 +139,18 @@
     var marcaSeleccionada = 'TODOS';
     var carrito = [];
 
+    function tieneOferta(p) {
+      return p.precioRegular && p.precioRegular > p.precioVenta && p.precioVenta > 0;
+    }
+
+    function obtenerPorcentajeDescuento(p) {
+      if (p.descuento && p.descuento > 0) return Math.round(p.descuento);
+      if (tieneOferta(p)) {
+        return Math.round(((p.precioRegular - p.precioVenta) / p.precioRegular) * 100);
+      }
+      return 0;
+    }
+
     window.onload = function() {
       fetch(URL_GOOGLE_SCRIPT)
         .then(function(response) {
@@ -213,6 +226,8 @@
         filtrados.sort((a, b) => a.precioVenta - b.precioVenta);
       } else if (orden === 'precio-desc') {
         filtrados.sort((a, b) => b.precioVenta - a.precioVenta);
+      } else if (orden === 'descuento') {
+        filtrados.sort((a, b) => obtenerPorcentajeDescuento(b) - obtenerPorcentajeDescuento(a));
       } else if (orden === 'nombre') {
         filtrados.sort((a, b) => a.producto.localeCompare(b.producto));
       }
@@ -230,6 +245,12 @@
       var html = '';
       for (var i = 0; i < productos.length; i++) {
         var p = productos[i];
+        var enOferta = tieneOferta(p);
+        var pctDesc = obtenerPorcentajeDescuento(p);
+
+        var badgeDescuento = enOferta && pctDesc > 0
+          ? '<div class="absolute top-2 left-2 bg-[#B38443] text-white text-[9px] font-extrabold uppercase px-2 py-0.5 tracking-wider shadow-sm">-' + pctDesc + '% OFF</div>'
+          : '';
         
         var badgeStock = p.stock > 0 
           ? '<span class="bg-[#1A1A1A] text-white text-[9px] font-bold uppercase px-2 py-0.5 tracking-wider">DISPONIBLE</span>' 
@@ -237,19 +258,27 @@
         
         var imgTag = p.imagenUrl ? '<img src="' + p.imagenUrl + '" alt="' + p.producto + '" class="w-full h-full object-cover">' : '<div class="flex items-center justify-center h-full text-[10px] uppercase font-bold text-gray-300">SIN IMAGEN</div>';
 
+        var bloquePrecios = enOferta
+          ? '<div class="flex flex-col mb-2">' +
+              '<span class="text-[10px] text-gray-400 line-through font-medium">S/ ' + p.precioRegular.toFixed(2) + '</span>' +
+              '<span class="text-sm font-extrabold text-[#1A1A1A]">S/ ' + p.precioVenta.toFixed(2) + '</span>' +
+            '</div>'
+          : '<div class="flex justify-between items-center mb-2">' +
+              '<span class="text-sm font-extrabold text-[#1A1A1A]">S/ ' + p.precioVenta.toFixed(2) + '</span>' +
+            '</div>';
+
         html += '<div onclick="verDetalle(\'' + p.id + '\')" class="bg-white p-3 border border-gray-200 flex flex-col justify-between cursor-pointer hover:border-[#1A1A1A] transition">' +
                   '<div>' +
                     '<div class="relative w-full h-36 bg-gray-50 overflow-hidden mb-2 border border-gray-100">' +
                       imgTag +
+                      badgeDescuento +
                       '<div class="absolute top-2 right-2">' + badgeStock + '</div>' +
                     '</div>' +
-                    '<p class="text-[9px] uppercase tracking-widest text-[#B38443] font-bold">' + p.marca + '</p>' +
+                    '<p class="text-[9px] uppercase tracking-widest text-[#B38443] font-bold">' + p.marca + (p.cantidad ? ' · ' + p.cantidad : '') + '</p>' +
                     '<h2 class="font-fashion text-xs font-bold text-[#1A1A1A] line-clamp-2 mt-0.5 uppercase">' + p.producto + '</h2>' +
                   '</div>' +
                   '<div class="mt-3">' +
-                    '<div class="flex justify-between items-center mb-2">' +
-                      '<span class="text-xs font-extrabold text-[#1A1A1A]">S/ ' + p.precioVenta.toFixed(2) + '</span>' +
-                    '</div>' +
+                    bloquePrecios +
                     '<button onclick="event.stopPropagation(); agregarAlCarrito(\'' + p.id + '\', 1)" ' + (p.stock <= 0 ? 'disabled' : '') + ' class="w-full ' + (p.stock > 0 ? 'bg-[#1A1A1A] hover:bg-[#B38443] text-white' : 'bg-gray-200 text-gray-400 cursor-not-allowed') + ' text-[10px] font-bold uppercase tracking-wider py-2 transition">' +
                       (p.stock > 0 ? 'AGREGAR AL CARRO' : 'AGOTADO') +
                     '</button>' +
@@ -263,8 +292,15 @@
       var producto = listaGlobalProductos.find(p => p.id === id);
       if (!producto) return;
 
+      var enOferta = tieneOferta(producto);
+      var pctDesc = obtenerPorcentajeDescuento(producto);
+
       document.getElementById('detail-breadcrumb-marca').innerText = producto.marca;
       document.getElementById('detail-breadcrumb-nombre').innerText = producto.producto;
+
+      var badgeDescuento = enOferta && pctDesc > 0
+        ? '<div class="absolute top-3 left-3 bg-[#B38443] text-white text-[10px] font-extrabold uppercase px-2.5 py-1 tracking-wider shadow">-' + pctDesc + '% OFF</div>'
+        : '';
 
       var badgeStock = producto.stock > 0 
         ? '<span class="bg-[#1A1A1A] text-white text-[10px] font-bold uppercase px-2.5 py-1 tracking-wider">DISPONIBLE (' + producto.stock + ' EN STOCK)</span>' 
@@ -272,18 +308,32 @@
 
       var imgTag = producto.imagenUrl ? '<img src="' + producto.imagenUrl + '" alt="' + producto.producto + '" class="w-full h-full object-cover">' : '<div class="flex items-center justify-center h-full text-xs text-gray-400">SIN IMAGEN</div>';
 
+      var preciosDetalleHtml = enOferta
+        ? '<div class="my-3">' +
+            '<div class="flex items-center gap-2 mb-0.5">' +
+              '<span class="text-xs text-gray-400 line-through font-semibold">Antes: S/ ' + producto.precioRegular.toFixed(2) + '</span>' +
+              (pctDesc > 0 ? '<span class="bg-[#B38443]/15 text-[#B38443] text-[10px] font-extrabold px-2 py-0.5 uppercase">AHORRAS ' + pctDesc + '%</span>' : '') +
+            '</div>' +
+            '<div class="flex items-baseline gap-3">' +
+              '<span class="text-2xl font-extrabold text-[#1A1A1A]">S/ ' + producto.precioVenta.toFixed(2) + '</span>' +
+              '<span class="text-[10px] font-bold text-[#B38443] uppercase tracking-wider">★★★★★ 4.9 (RESEÑAS)</span>' +
+            '</div>' +
+          '</div>'
+        : '<div class="flex items-baseline gap-3 my-3">' +
+            '<span class="text-2xl font-extrabold text-[#1A1A1A]">S/ ' + producto.precioVenta.toFixed(2) + '</span>' +
+            '<span class="text-[10px] font-bold text-[#B38443] uppercase tracking-wider">★★★★★ 4.9 (RESEÑAS)</span>' +
+          '</div>';
+
       var htmlDetalle = 
         '<div class="relative w-full h-64 bg-gray-50 overflow-hidden mb-4 border border-gray-100">' +
           imgTag +
+          badgeDescuento +
           '<div class="absolute top-3 right-3">' + badgeStock + '</div>' +
         '</div>' +
         '<p class="text-[10px] uppercase tracking-widest text-[#B38443] font-bold mb-1">' + producto.marca + '</p>' +
         '<h2 class="font-fashion text-base font-extrabold text-[#1A1A1A] mb-2 leading-tight uppercase">' + producto.producto + '</h2>' +
         
-        '<div class="flex items-baseline gap-3 my-3">' +
-          '<span class="text-2xl font-extrabold text-[#1A1A1A]">S/ ' + producto.precioVenta.toFixed(2) + '</span>' +
-          '<span class="text-[10px] font-bold text-[#B38443] uppercase tracking-wider">★★★★★ 4.9 (RESEÑAS)</span>' +
-        '</div>' +
+        preciosDetalleHtml +
 
         (producto.stock > 0 ? 
         '<div class="flex items-center gap-3 mb-4">' +
@@ -494,13 +544,18 @@
       var html = '';
       for (var k = 0; k < relacionados.length; k++) {
         var rel = relacionados[k];
+        var enOfertaRel = tieneOferta(rel);
         var imgRel = rel.imagenUrl ? '<img src="' + rel.imagenUrl + '" alt="' + rel.producto + '" class="w-full h-full object-cover">' : '<div class="flex items-center justify-center h-full text-[10px] text-gray-400">SIN IMAGEN</div>';
+        var precioRelHtml = enOfertaRel
+          ? '<div class="mt-1"><span class="text-[10px] text-gray-400 line-through mr-1">S/ ' + rel.precioRegular.toFixed(2) + '</span><span class="text-[11px] font-extrabold text-[#1A1A1A]">S/ ' + rel.precioVenta.toFixed(2) + '</span></div>'
+          : '<p class="text-[11px] font-extrabold text-[#1A1A1A] mt-1">S/ ' + rel.precioVenta.toFixed(2) + '</p>';
+
         html += '<div onclick="verDetalle(\'' + rel.id + '\')" class="bg-[#FFFFFF] p-2.5 border border-gray-200 cursor-pointer hover:border-[#1A1A1A] transition">' +
                   '<div class="w-full h-28 bg-gray-50 overflow-hidden mb-2 border border-gray-100">' +
                     imgRel +
                   '</div>' +
                   '<h4 class="font-fashion text-[11px] font-bold text-[#1A1A1A] uppercase truncate">' + rel.producto + '</h4>' +
-                  '<p class="text-[11px] font-extrabold text-[#1A1A1A] mt-1">S/ ' + rel.precioVenta.toFixed(2) + '</p>' +
+                  precioRelHtml +
                 '</div>';
       }
       gridRel.innerHTML = html;
